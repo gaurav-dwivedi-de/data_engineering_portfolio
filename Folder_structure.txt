@@ -2,6 +2,25 @@
 ├── Dockerfile
 ├── Folder_structure.txt
 ├── README.md
+├── ansible
+│   ├── README.md
+│   ├── ansible.cfg
+│   ├── inventory
+│   │   ├── group_vars
+│   │   ├── hosts.example.yml
+│   │   └── hosts.yml
+│   ├── playbooks
+│   │   ├── configure_host.yml
+│   │   ├── site.yml
+│   │   └── validate_host.yml
+│   ├── roles
+│   │   ├── base_packages
+│   │   ├── host_configuration
+│   │   └── k3s_prerequisites
+│   ├── scripts
+│   │   └── generate_inventory.py
+│   └── tests
+│       └── README.md
 ├── backup.cloud_storage.py.md
 ├── changelog_notes
 │   ├── P2-W2
@@ -31,12 +50,18 @@
 │   │   ├── P2-W6-D3.md
 │   │   ├── P2-W6-D4.md
 │   │   └── P2-W6-D5.md
-│   └── P2-W7
-│       ├── P2-W7-D1.md
-│       ├── P2-W7-D2.md
-│       ├── P2-W7-D3.md
-│       ├── P2-W7-D4.md
-│       └── P2-W7-D5.md
+│   ├── P2-W7
+│   │   ├── P2-W7-D1.md
+│   │   ├── P2-W7-D2.md
+│   │   ├── P2-W7-D3.md
+│   │   ├── P2-W7-D4.md
+│   │   └── P2-W7-D5.md
+│   └── P2-W9
+│       ├── P2-W9-D1.md
+│       ├── P2-W9-D2.md
+│       ├── P2-W9-D3.md
+│       ├── P2-W9-D4.md
+│       └── P2-W9-D5.md
 ├── config
 ├── dags
 │   └── weather_etl_dag.py
@@ -321,4 +346,4 @@
 │       └── figures
 └── workflow.md
 
-104 directories, 218 files
+115 directories, 232 files
