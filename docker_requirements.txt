@@ -25,3 +25,4 @@ uvicorn
 
 mlflow==3.18.0
 pandas>=2.2.0,<3.0.0
+apache-airflow-providers-amazon==9.33.0
