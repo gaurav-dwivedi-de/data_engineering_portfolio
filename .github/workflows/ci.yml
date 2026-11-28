@@ -1,20 +1,26 @@
+
 name: Weather Intelligence Platform CI
 
 on:
   push:
     branches:
       - main
-    paths-ignore:
-      - '**/*.md'
-      - '**/*.txt'
-      - '**/*.csv'
-      - '**/*.parquet'
-      - '**/*.png'
-      - '**/*.pkl'
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!**/*.txt'
+      - '!**/*.csv'
+      - '!**/*.parquet'
+      - '!**/*.png'
+      - '!**/*.pkl'
+      - 'docker_requirements.txt'
+      - 'requirements.txt'
 
   pull_request:
     branches:
       - main
+
+  workflow_dispatch:
 
 jobs:
 
@@ -32,43 +38,49 @@ jobs:
 
       - name: Detect deployable changes
         id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           deploy=false
 
-          while IFS= read -r file; do
-            case "$file" in
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            deploy=true
+          else
+            while IFS= read -r file; do
+              case "$file" in
 
-              # Docker / dependency configuration
-              Dockerfile|docker_requirements.txt|requirements.txt)
-                deploy=true
-                ;;
+                # Docker / dependency configuration
+                Dockerfile|docker_requirements.txt|requirements.txt)
+                  deploy=true
+                  ;;
 
-              # CI/CD deployment configuration
-              .github/workflows/ci.yml|.github/scripts/*)
-                deploy=true
-                ;;
+                # CI/CD deployment configuration
+                .github/workflows/ci.yml|.github/scripts/*)
+                  deploy=true
+                  ;;
 
-              # Docker Compose configuration
-              docker-compose.yml|docker-compose.resolved.yml)
-                deploy=true
-                ;;
+                # Docker Compose configuration
+                docker-compose.yml|docker-compose.resolved.yml)
+                  deploy=true
+                  ;;
 
-              # Kubernetes configuration
-              k8/*)
-                deploy=true
-                ;;
+                # Kubernetes configuration
+                k8/*)
+                  deploy=true
+                  ;;
 
-              # Test files: CI only, no deployment
-              tests/*)
-                ;;
+                # Test files: CI only, no deployment
+                tests/*)
+                  ;;
 
-              # Any Python source file anywhere in the repository
-              *.py)
-                deploy=true
-                ;;
+                # Any Python source file anywhere in the repository
+                *.py)
+                  deploy=true
+                  ;;
 
-            esac
-          done < <(git diff --name-only HEAD^ HEAD)
+              esac
+            done < <(git diff --name-only HEAD^ HEAD)
+          fi
 
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
           echo "Deploy required: $deploy"
@@ -119,7 +131,7 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Log in to GitHub Container Registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -127,7 +139,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push multi-platform image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -139,11 +151,11 @@ jobs:
         run: echo "P2-W4 CI validation completed successfully"
 
       - name: Image publishing completed
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
         run: echo "P2-W4 container image published successfully"
 
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
 
     needs:
       - changes
