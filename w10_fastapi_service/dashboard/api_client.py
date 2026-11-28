@@ -1,3 +1,4 @@
+
 import logging
 import os
 
@@ -45,7 +46,7 @@ def request_prediction(payload):
         response = requests.post(
             API_URL,
             json=payload,
-            timeout=10,
+            timeout=(5, 60),
         )
 
         response.raise_for_status()
