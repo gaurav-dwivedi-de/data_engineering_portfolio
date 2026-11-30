@@ -367,16 +367,6 @@ top_navigation = html.Div(
                     external=True,
                 ),
 
-                # Architecture
-                # Opens architecture.png from assets/
-                # in a new browser tab.
-                nav_item(
-                    "Architecture",
-                    "mdi:graph-outline",
-                    href="/assets/architecture.png",
-                    external=True,
-                ),
-
                 # About
                 # Opens the GitHub repository
                 # in a new browser tab.
