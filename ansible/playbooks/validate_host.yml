@@ -1,0 +1,8 @@
+---
+- name: Validate Oracle K3s host
+  hosts: oracle_k3s
+  become: true
+  gather_facts: true
+
+  roles:
+    - k3s_prerequisites

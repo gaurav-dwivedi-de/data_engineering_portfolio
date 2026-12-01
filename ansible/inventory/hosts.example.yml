@@ -1,0 +1,9 @@
+all:
+  children:
+    oracle_k3s:
+      hosts:
+        weather-platform-k3s:
+          ansible_host: REPLACE_WITH_ORACLE_VM_IP
+          ansible_user: ubuntu
+          ansible_ssh_private_key_file: REPLACE_WITH_PRIVATE_KEY_PATH
+          ansible_python_interpreter: /usr/bin/python3

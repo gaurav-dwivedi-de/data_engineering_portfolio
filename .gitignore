@@ -231,3 +231,7 @@ mlflow.db
 mlflow_integration/artifacts/source/spark_mllib/**/metadata/
 /P2_w7_spark_mllib/data
 /P2_w7_spark_mllib/data
+
+# Ansible local inventory and secrets
+ansible/inventory/hosts.yml
+ansible/.vault_pass

@@ -1,0 +1,12 @@
+---
+- name: Update APT package index
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+
+- name: Install required system packages
+  ansible.builtin.apt:
+    name: "{{ required_system_packages }}"
+    state: present
+  become: true

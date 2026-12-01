@@ -1,0 +1,6 @@
+---
+- name: Configure Oracle Ubuntu host
+  ansible.builtin.import_playbook: configure_host.yml
+
+- name: Validate Oracle K3s host
+  ansible.builtin.import_playbook: validate_host.yml

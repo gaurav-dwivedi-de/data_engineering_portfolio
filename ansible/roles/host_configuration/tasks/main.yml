@@ -1,0 +1,17 @@
+---
+- name: Confirm supported operating system
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution == "Ubuntu"
+      - ansible_distribution_version == "26.04"
+    fail_msg: "Unsupported operating system. Expected Ubuntu 26.04."
+
+- name: Confirm ARM64 architecture
+  ansible.builtin.assert:
+    that:
+      - ansible_architecture in ["aarch64", "arm64"]
+    fail_msg: "Expected ARM64 architecture."
+
+- name: Display hostname
+  ansible.builtin.debug:
+    msg: "Configured host: {{ ansible_hostname }}"

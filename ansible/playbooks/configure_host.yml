@@ -1,0 +1,9 @@
+---
+- name: Configure Oracle Ubuntu host
+  hosts: oracle_k3s
+  become: true
+  gather_facts: true
+
+  roles:
+    - base_packages
+    - host_configuration

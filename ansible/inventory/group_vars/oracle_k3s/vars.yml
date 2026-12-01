@@ -1,0 +1,10 @@
+---
+required_system_packages:
+  - curl
+  - ca-certificates
+  - gnupg
+  - git
+  - jq
+  - unzip
+  - python3
+  - python3-venv

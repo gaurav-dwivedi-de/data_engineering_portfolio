@@ -1,0 +1,65 @@
+---
+- name: Gather system service facts
+  ansible.builtin.service_facts:
+
+- name: Assert K3s service is active
+  ansible.builtin.assert:
+    that:
+      - "'k3s.service' in ansible_facts.services"
+      - ansible_facts.services['k3s.service'].state == "running"
+    fail_msg: "K3s systemd service is not running."
+
+- name: Check K3s binary
+  ansible.builtin.stat:
+    path: /usr/local/bin/k3s
+  register: k3s_prerequisites_binary
+
+- name: Assert K3s binary exists and is executable
+  ansible.builtin.assert:
+    that:
+      - k3s_prerequisites_binary.stat.exists
+      - k3s_prerequisites_binary.stat.executable
+    fail_msg: "K3s binary is missing or not executable."
+
+- name: Retrieve K3s version
+  ansible.builtin.command:
+    cmd: /usr/local/bin/k3s --version
+  register: k3s_prerequisites_version
+  changed_when: false
+  check_mode: false
+
+- name: Display K3s version
+  ansible.builtin.debug:
+    msg: "{{ k3s_prerequisites_version.stdout }}"
+
+- name: Retrieve Kubernetes nodes
+  ansible.builtin.command:
+    cmd: /usr/local/bin/k3s kubectl get nodes -o json
+  register: k3s_prerequisites_nodes
+  changed_when: false
+  check_mode: false
+  become: true
+
+- name: Parse Kubernetes node information
+  ansible.builtin.set_fact:
+    k3s_prerequisites_node_items: "{{ (k3s_prerequisites_nodes.stdout | from_json)['items'] }}"
+
+- name: Assert Kubernetes nodes are available
+  ansible.builtin.assert:
+    that:
+      - k3s_prerequisites_node_items | length > 0
+    fail_msg: "Kubernetes API returned no nodes."
+
+- name: Assert every Kubernetes node is Ready
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.status.conditions
+        | selectattr('type', 'equalto', 'Ready')
+        | selectattr('status', 'equalto', 'True')
+        | list
+        | length > 0
+    fail_msg: "Kubernetes node {{ item.metadata.name }} is not Ready."
+  loop: "{{ k3s_prerequisites_node_items }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
