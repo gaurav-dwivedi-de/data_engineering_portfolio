@@ -9,6 +9,7 @@ import mlflow
 import numpy as np
 from mlflow.exceptions import MlflowException
 import math
+import json
 from dataclasses import asdict, dataclass
 from typing import Any, Mapping
 
@@ -492,8 +493,12 @@ def compare_global_candidate_to_champion(
     *,
     client: Any,
     selected_candidate: Mapping[str, Any],
+    incumbent_metrics: Mapping[str, Any],
+    incumbent_version: str,
+    validation_dataset_id: str,
+    evaluation_protocol: str,
 ) -> ComparisonResult:
-    """Compare a selected candidate against the current global champion."""
+    """Compare a candidate with the incumbent evaluated on the same dataset."""
 
     try:
         incumbent = client.get_model_version_by_alias(
@@ -510,44 +515,25 @@ def compare_global_candidate_to_champion(
         raise RuntimeError(
             f"Global champion version {incumbent.version} is not READY."
         )
+    if str(incumbent.version) != str(incumbent_version):
+        raise RuntimeError(
+            "Global champion alias changed after incumbent evaluation. "
+            "Refusing to compare or promote against a different version."
+        )
 
     incumbent_tags = incumbent.tags or {}
-
     if incumbent_tags.get("registration_type") != "global_production":
         raise RuntimeError(
             "The current champion is not tagged as a global production model."
         )
 
-    required_tags = (
-        "validation_dataset_id",
-        "evaluation_protocol",
-        "selected_mae",
-        "selected_rmse",
-        "selected_r2",
-    )
-
-    missing_tags = [
-        tag for tag in required_tags
-        if not incumbent_tags.get(tag)
-    ]
-
-    if missing_tags:
-        raise RuntimeError(
-            "The current global champion is missing required metadata: "
-            + ", ".join(missing_tags)
-        )
-
     return compare_metrics(
         candidate_metrics=selected_candidate["metrics"],
-        incumbent_metrics={
-            "mae": incumbent_tags["selected_mae"],
-            "rmse": incumbent_tags["selected_rmse"],
-            "r2": incumbent_tags["selected_r2"],
-        },
+        incumbent_metrics=incumbent_metrics,
         candidate_dataset_id=selected_candidate["validation_dataset_id"],
-        incumbent_dataset_id=incumbent_tags["validation_dataset_id"],
+        incumbent_dataset_id=validation_dataset_id,
         candidate_protocol=selected_candidate["evaluation_protocol"],
-        incumbent_protocol=incumbent_tags["evaluation_protocol"],
+        incumbent_protocol=evaluation_protocol,
     )
 
 
@@ -639,6 +625,8 @@ def register_global_champion(
     *,
     client: Any,
     selected_candidate: Mapping[str, Any],
+    incumbent_version: str | None = None,
+    comparison_summary: Mapping[str, Any] | None = None,
 ) -> Any:
     """Register the selected source model version under the global model name."""
     required_fields = (
@@ -726,6 +714,13 @@ def register_global_champion(
             "selected_mae": str(selected_candidate["metrics"]["mae"]),
             "selected_rmse": str(selected_candidate["metrics"]["rmse"]),
             "selected_r2": str(selected_candidate["metrics"]["r2"]),
+            "incumbent_global_version": str(incumbent_version or ""),
+            "promotion_comparison": json.dumps(
+                dict(comparison_summary or {}),
+                sort_keys=True,
+                default=str,
+            ),
+            "comparison_outcome": "accepted",
         },
         "await_creation_for": 300,
     }

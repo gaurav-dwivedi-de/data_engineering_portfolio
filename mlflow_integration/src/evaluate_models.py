@@ -447,6 +447,90 @@ def calculate_dataset_id(data: pd.DataFrame) -> str:
 
     return f"sha256:{dataset_hash.hexdigest()}"
 
+def build_canonical_validation_dataset() -> dict[str, Any]:
+    """Build the canonical boundary-filtered chronological validation set."""
+    if not DATA_PATH.exists():
+        raise FileNotFoundError(f"Feature dataset not found: {DATA_PATH}")
+
+    df = pd.read_parquet(DATA_PATH).dropna().copy()
+    required_columns = FEATURE_COLUMNS + [
+        TARGET_COLUMN, TIME_COLUMN, "city_London", "city_Manchester"
+    ]
+    missing_columns = [column for column in required_columns if column not in df.columns]
+    if missing_columns:
+        raise ValueError(f"Missing evaluation columns: {missing_columns}")
+
+    df[TIME_COLUMN] = pd.to_datetime(df[TIME_COLUMN])
+    df = df.sort_values(TIME_COLUMN).reset_index(drop=True)
+    city_columns = ["city_London", "city_Manchester"]
+    window = df.groupby(city_columns, sort=False)
+    df["_row_number"] = window.cumcount() + 1
+    df["_total_rows"] = window[TIME_COLUMN].transform("size")
+    df = df[
+        (df["_row_number"] > 3)
+        & (df["_row_number"] <= df["_total_rows"] - 1)
+    ].copy()
+    df = df.drop(columns=["_row_number", "_total_rows"])
+
+    timestamps = df[TIME_COLUMN].drop_duplicates().sort_values().reset_index(drop=True)
+    split_index = int(len(timestamps) * (1 - TEST_SIZE))
+    if split_index <= 0 or split_index >= len(timestamps):
+        raise ValueError("Insufficient timestamps for chronological splitting.")
+
+    train_timestamps = timestamps.iloc[:split_index]
+    test_timestamps = timestamps.iloc[split_index:]
+    train_df = df[df[TIME_COLUMN].isin(train_timestamps)].copy()
+    test_df = df[df[TIME_COLUMN].isin(test_timestamps)].copy()
+    if train_df.empty or test_df.empty:
+        raise ValueError("Canonical chronological evaluation split is empty.")
+    if train_df[TIME_COLUMN].max() >= test_df[TIME_COLUMN].min():
+        raise ValueError("Chronological evaluation split validation failed.")
+
+    X_test = test_df[FEATURE_COLUMNS].copy()
+    y_test = test_df[TARGET_COLUMN].copy()
+    validation_data = pd.concat(
+        [
+            test_df[[TIME_COLUMN]].reset_index(drop=True),
+            X_test.reset_index(drop=True),
+            y_test.rename(TARGET_COLUMN).reset_index(drop=True),
+        ],
+        axis=1,
+    )
+    return {
+        "X_test": X_test,
+        "y_test": y_test,
+        "test_df": test_df,
+        "dataset_id": calculate_dataset_id(validation_data),
+        "evaluation_protocol": "chronological_80_20_boundary_filtered_v1",
+        "test_rows": int(len(test_df)),
+        "test_start": str(test_df[TIME_COLUMN].min()),
+        "test_end": str(test_df[TIME_COLUMN].max()),
+    }
+
+
+def evaluate_global_champion_on_validation_data(
+    *, X_test: pd.DataFrame, y_test: pd.Series
+) -> tuple[str, dict[str, float]]:
+    """Evaluate the current global champion on the supplied validation rows."""
+    incumbent = MlflowClient(tracking_uri=MLFLOW_TRACKING_URI).get_model_version_by_alias(
+        GLOBAL_PRODUCTION_MODEL, GLOBAL_CHAMPION_ALIAS
+    )
+    if incumbent.status != "READY":
+        raise RuntimeError(f"Global champion version {incumbent.version} is not READY.")
+
+    model_uri = f"models:/{GLOBAL_PRODUCTION_MODEL}/{incumbent.version}"
+    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
+    model = mlflow.pyfunc.load_model(model_uri)
+    predictions = np.asarray(model.predict(X_test)).reshape(-1)
+    if len(predictions) != len(y_test):
+        raise RuntimeError("Global champion prediction row count does not match validation data.")
+    if not np.isfinite(predictions).all():
+        raise RuntimeError("Global champion produced non-finite predictions.")
+
+    metrics = evaluate_predictions(y_test, predictions)
+    return str(incumbent.version), {key: float(metrics[key]) for key in ("mae", "rmse", "r2")}
+
+
 def evaluate_sklearn_candidates(candidate_run_id: str) -> dict:
     """Compare Scikit-learn candidates against registered champions
     using the shared chronological Spark-compatible test population.
@@ -479,152 +563,27 @@ def evaluate_sklearn_candidates(candidate_run_id: str) -> dict:
             f"Missing candidate artefacts: {missing}"
         )
 
-    if not DATA_PATH.exists():
-        raise FileNotFoundError(
-            f"Feature dataset not found: {DATA_PATH}"
-        )
+    validation = build_canonical_validation_dataset()
+    X_test = validation["X_test"]
+    y_test = validation["y_test"]
+    test_df = validation["test_df"]
+    dataset_id = validation["dataset_id"]
+    protocol = validation["evaluation_protocol"]
 
-    df = pd.read_parquet(DATA_PATH).dropna().copy()
-
-    required_columns = (
-        FEATURE_COLUMNS
-        + [
-            TARGET_COLUMN,
-            TIME_COLUMN,
-            "city_London",
-            "city_Manchester",
-        ]
-    )
-
-    missing_columns = [
-        column for column in required_columns
-        if column not in df.columns
-    ]
-
-    if missing_columns:
-        raise ValueError(
-            f"Missing evaluation columns: {missing_columns}"
-        )
-
-    df[TIME_COLUMN] = pd.to_datetime(df[TIME_COLUMN])
-
-    # Reproduce Spark boundary filtering before chronological splitting.
-    df = df.sort_values(TIME_COLUMN).reset_index(drop=True)
-
-    city_columns = [
-        "city_London",
-        "city_Manchester",
-    ]
-
-    window = df.groupby(city_columns, sort=False)
-
-    df["_row_number"] = window.cumcount() + 1
-    df["_total_rows"] = window[TIME_COLUMN].transform("size")
-
-    df = df[
-        (df["_row_number"] > 3)
-        & (df["_row_number"] <= df["_total_rows"] - 1)
-    ].copy()
-
-    df = df.drop(
-        columns=["_row_number", "_total_rows"]
-    )
-
-    # Apply the chronological 80/20 split after boundary filtering.
-    timestamps = (
-        df[TIME_COLUMN]
-        .drop_duplicates()
-        .sort_values()
-        .reset_index(drop=True)
-    )
-
-    split_index = int(len(timestamps) * (1 - TEST_SIZE))
-
-    if split_index <= 0 or split_index >= len(timestamps):
-        raise ValueError(
-            "Insufficient timestamps for chronological splitting."
-        )
-
-    train_timestamps = timestamps.iloc[:split_index]
-    test_timestamps = timestamps.iloc[split_index:]
-
-    train_df = df[
-        df[TIME_COLUMN].isin(train_timestamps)
-    ].copy()
-
-    test_df = df[
-        df[TIME_COLUMN].isin(test_timestamps)
-    ].copy()
-
-    if train_df[TIME_COLUMN].max() >= test_df[TIME_COLUMN].min():
-        raise ValueError(
-            "Chronological evaluation split validation failed."
-        )
-
-    if train_df.empty:
-        raise ValueError(
-            "Spark-compatible training dataset is empty."
-        )
-
-    if test_df.empty:
-        raise ValueError(
-            "Spark-compatible test dataset is empty."
-        )
-
-    X_test = test_df[FEATURE_COLUMNS].copy()
-    y_test = test_df[TARGET_COLUMN].copy()
-
-    # Load the candidate scaler and preserve its original
-    # feature preprocessing contract.
     scaler = joblib.load(candidate_dir / "scaler.pkl")
-
-    scaler_columns = list(
-        getattr(scaler, "feature_names_in_", [])
-    )
-
+    scaler_columns = list(getattr(scaler, "feature_names_in_", []))
     if not scaler_columns:
-        scaler_columns = X_test.select_dtypes(
-            include=np.number
-        ).columns.tolist()
-
-        if len(scaler_columns) != getattr(
-            scaler,
-            "n_features_in_",
-            len(scaler_columns),
-        ):
-            raise ValueError(
-                "Cannot safely determine candidate scaler input columns."
-            )
-
-    missing_scaler_columns = sorted(
-        set(scaler_columns) - set(X_test.columns)
-    )
-
+        scaler_columns = X_test.select_dtypes(include=np.number).columns.tolist()
+        if len(scaler_columns) != getattr(scaler, "n_features_in_", len(scaler_columns)):
+            raise ValueError("Cannot safely determine candidate scaler input columns.")
+    missing_scaler_columns = sorted(set(scaler_columns) - set(X_test.columns))
     if missing_scaler_columns:
         raise ValueError(
             "Candidate scaler expects missing columns: "
             f"{missing_scaler_columns}"
         )
-
     X_test_scaled = X_test.copy().astype("float64")
-
-    X_test_scaled.loc[:, scaler_columns] = scaler.transform(
-        X_test[scaler_columns]
-    )
-
-    # Include observation identity in the dataset hash.
-    validation_data = pd.concat(
-        [
-            test_df[[TIME_COLUMN]].reset_index(drop=True),
-            X_test.reset_index(drop=True),
-            y_test.rename(TARGET_COLUMN).reset_index(drop=True),
-        ],
-        axis=1,
-    )
-
-    dataset_id = calculate_dataset_id(validation_data)
-
-    protocol = "chronological_80_20_boundary_filtered_v1"
+    X_test_scaled.loc[:, scaler_columns] = scaler.transform(X_test[scaler_columns])
 
     mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
 
@@ -1828,12 +1787,32 @@ def promote_global_champion_if_better(
 
         global_model_exists = False
 
+    incumbent_version = None
     if global_model_exists:
-        print("[MLFLOW] Global production model exists. Comparing candidate.")
+        print("[MLFLOW] Evaluating global champion on the current validation dataset.")
+        validation = build_canonical_validation_dataset()
+        if validation["dataset_id"] != validation_dataset_id:
+            raise RuntimeError(
+                "Canonical validation dataset does not match the candidate evaluation runs. "
+                "Refusing global promotion."
+            )
+        if validation["evaluation_protocol"] != evaluation_protocol:
+            raise RuntimeError("Canonical evaluation protocol does not match candidate runs.")
+
+        incumbent_version, incumbent_metrics = evaluate_global_champion_on_validation_data(
+            X_test=validation["X_test"],
+            y_test=validation["y_test"],
+        )
+        print(f"Incumbent global champion version: {incumbent_version}")
+        print(f"Incumbent metrics on current dataset: {incumbent_metrics}")
 
         comparison = compare_global_candidate_to_champion(
             client=client,
             selected_candidate=selected,
+            incumbent_metrics=incumbent_metrics,
+            incumbent_version=incumbent_version,
+            validation_dataset_id=validation_dataset_id,
+            evaluation_protocol=evaluation_protocol,
         )
 
         comparison_summary = comparison.to_dict()
@@ -1867,6 +1846,8 @@ def promote_global_champion_if_better(
     global_version = register_global_champion(
         client=client,
         selected_candidate=selected,
+        incumbent_version=incumbent_version,
+        comparison_summary=comparison_summary,
     )
 
     version_id = str(global_version.version)
@@ -1883,10 +1864,9 @@ def promote_global_champion_if_better(
         )
 
     feature_sample = (
-        pd.read_parquet(DATA_PATH)[FEATURE_COLUMNS]
-        .dropna()
-        .head(5)
-        .astype("float64")
+        validation["X_test"].head(5).astype("float64")
+        if global_model_exists
+        else pd.read_parquet(DATA_PATH)[FEATURE_COLUMNS].dropna().head(5).astype("float64")
     )
 
     if len(feature_sample) < 2:
