@@ -486,7 +486,11 @@ def build_canonical_validation_dataset() -> dict[str, Any]:
     if train_df[TIME_COLUMN].max() >= test_df[TIME_COLUMN].min():
         raise ValueError("Chronological evaluation split validation failed.")
 
-    X_test = test_df[FEATURE_COLUMNS].copy()
+    X_test = (
+        test_df[FEATURE_COLUMNS]
+        .copy()
+        .astype("float64")
+    )
     y_test = test_df[TARGET_COLUMN].copy()
     validation_data = pd.concat(
         [
