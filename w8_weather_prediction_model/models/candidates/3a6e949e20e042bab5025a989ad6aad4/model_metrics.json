@@ -1,0 +1,16 @@
+{
+    "model_name": "Linear Regression",
+    "r2": 0.9929,
+    "rmse": 0.5041,
+    "mae": 0.3673,
+    "training_rows": 40953,
+    "testing_rows": 10239,
+    "evaluation_protocol": "chronological_train_test_split",
+    "test_size": 0.2,
+    "random_state": null,
+    "training_start": "2025-01-01 00:00:00",
+    "training_end": "2026-07-23 18:00:00",
+    "testing_start": "2026-07-23 19:00:00",
+    "testing_end": "2026-12-12 23:00:00",
+    "trained_at": "12 Dec 2026 00:00"
+}
